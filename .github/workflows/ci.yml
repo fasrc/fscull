@@ -4,7 +4,7 @@ on: [push, workflow_dispatch]
 
 jobs:
   build-test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
@@ -25,7 +25,7 @@ jobs:
 
       - name: Build fscull
         run: |
-          make MPI_CXX_LIBS=-lmpi_cxx
+          make
 
 # use vader (aka sm) BTL to avoid apparent network-interface-selction-related
 # hangs on GA runner observed with tcp BTL
