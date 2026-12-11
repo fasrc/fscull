@@ -9,13 +9,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 static int test_openat(int dirfd, const char *path, int flags);
 static int test_fstat(int fd, struct stat *st);
 static int test_mkdirat(int dirfd, const char *path, mode_t mode);
+#if defined(__linux__) && defined(SYS_renameat2)
 static long test_renameat2(long number, int srcfd, const char *src,
                          int dstfd, const char *dst, unsigned int flags);
+#define syscall test_renameat2
+#endif
 static int test_linkat(int srcfd, const char *src, int dstfd, const char *dst, int flags);
 static int test_unlinkat(int dirfd, const char *path, int flags);
 static int test_close(int fd);
@@ -24,7 +28,6 @@ static void test_perror(const char *path);
 #define openat test_openat
 #define fstat test_fstat
 #define mkdirat test_mkdirat
-#define syscall test_renameat2
 #define linkat test_linkat
 #define unlinkat test_unlinkat
 #define close test_close
@@ -43,7 +46,7 @@ static void test_perror(const char *path);
 
 enum operation {
 	NONE, SOURCE_OPEN, TRASH_OPEN, SOURCE_STAT, TRASH_STAT,
-	TRASH_MKDIR, MOVE_RENAME, MOVE_LINK, MOVE_UNLINK
+	TRASH_MKDIR, MOVE_LINK, MOVE_UNLINK, MOVE_RENAME
 };
 
 static enum operation failure;
@@ -82,6 +85,7 @@ static int test_mkdirat(int dirfd, const char *path, mode_t mode) {
 	return mkdirat(dirfd, path, mode);
 }
 
+#if defined(__linux__) && defined(SYS_renameat2)
 static long test_renameat2(long number, int srcfd, const char *src,
                          int dstfd, const char *dst, unsigned int flags) {
 	if (fallback) {
@@ -93,6 +97,7 @@ static long test_renameat2(long number, int srcfd, const char *src,
 	}
 	return syscall(number, srcfd, src, dstfd, dst, flags);
 }
+#endif
 
 static int test_linkat(int srcfd, const char *src, int dstfd, const char *dst, int flags) {
 	if (inject(MOVE_LINK)) {
@@ -142,7 +147,7 @@ static void create_file(const char *path) {
 	assert(fclose(fp) == 0);
 }
 
-static void check_case(enum operation op, int error, int prior_failure, int use_fallback) {
+static void check_case(enum operation op, int error, int prior_failure) {
 	char root[] = "estale-test-XXXXXX";
 	char source[PATH_MAX], trash[PATH_MAX], path[PATH_MAX], moved[PATH_MAX];
 	char next[PATH_MAX], next_moved[PATH_MAX];
@@ -183,23 +188,19 @@ static void check_case(enum operation op, int error, int prior_failure, int use_
 
 	t_now = 100;
 	retention_window = 1;
-	verbosity = 0;
+	verbosity = 1;
 	exit_status = EXIT_SUCCESS;
+	fallback = op != MOVE_RENAME;
 	if (prior_failure) {
-		failure = MOVE_RENAME;
+		failure = op;
 		failure_errno = EACCES;
 		noise_errno = ESTALE;
-		fallback = 0;
 		run_map(path);
 		assert(exit_status == EXIT_FAILURE);
 	}
 	failure = op;
 	failure_errno = error;
 	noise_errno = error == ESTALE ? EBADF : ESTALE;
-	fallback = use_fallback;
-	if (op == MOVE_RENAME) {
-		verbosity = 1;
-	}
 	run_map(path);
 	assert(exit_status == (prior_failure || error != ESTALE ? EXIT_FAILURE : EXIT_SUCCESS));
 	assert(access(path, F_OK) == 0);
@@ -222,7 +223,6 @@ static void check_case(enum operation op, int error, int prior_failure, int use_
 	}
 
 	failure = NONE;
-	verbosity = 1;
 	run_map(next);
 	assert(access(next, F_OK) != 0 && errno == ENOENT);
 	assert(access(next_moved, F_OK) == 0);
@@ -260,13 +260,17 @@ static void check_case(enum operation op, int error, int prior_failure, int use_
 int main(void) {
 	enum operation op;
 	for (op = SOURCE_OPEN; op <= MOVE_UNLINK; op++) {
-		check_case(op, ESTALE, 0, op == MOVE_LINK || op == MOVE_UNLINK);
+		check_case(op, ESTALE, 0);
 	}
-	check_case(MOVE_RENAME, EACCES, 0, 0);
-	check_case(TRASH_OPEN, ENOENT, 0, 0);
-	check_case(TRASH_MKDIR, ENOSPC, 0, 0);
-	check_case(MOVE_RENAME, EEXIST, 0, 0);
-	check_case(MOVE_RENAME, ESTALE, 1, 0);
+	check_case(TRASH_OPEN, ENOENT, 0);
+	check_case(TRASH_MKDIR, ENOSPC, 0);
+	check_case(MOVE_LINK, ESTALE, 1);
+#if defined(__linux__) && defined(SYS_renameat2)
+	check_case(MOVE_RENAME, ESTALE, 0);
+	check_case(MOVE_RENAME, EACCES, 0);
+	check_case(MOVE_RENAME, EEXIST, 0);
+	check_case(MOVE_RENAME, ESTALE, 1);
+#endif
 	puts("ESTALE cull tests passed");
 	return 0;
 }

@@ -3,6 +3,7 @@
 SRC_DIR := $(abspath src)
 TESTS_DIR := $(abspath tests)
 MAN_DIR := $(abspath man)
+VENDOR_PREFIX ?= $(abspath vendor/.local)
 TESTS_TARGET ?= all
 PREFIX ?= /usr/local
 DESTDIR ?=
@@ -32,7 +33,7 @@ install:
 	$(INSTALL_DATA) COPYING "$(DOCDIR)/COPYING"
 	$(INSTALL_DATA) "$(TESTS_DIR)/Makefile" "$(TESTS_INSTALL_DIR)/Makefile"
 	$(INSTALL_DATA) "$(TESTS_DIR)/test_estale.c" "$(SRC_DIR)/fscull.c" \
-		"$(SRC_DIR)/../vendor/fsmr/fsmr.h" "$(SRC_DIR)/../vendor/.local/include/libdftw.h" \
+		"$(SRC_DIR)/../vendor/fsmr/fsmr.h" "$(VENDOR_PREFIX)/include/libdftw.h" \
 		"$(TESTS_INSTALL_DIR)/"
 	$(INSTALL_PROGRAM) "$(TESTS_DIR)/create_testdata.sh" "$(TESTS_INSTALL_DIR)/create_testdata.sh"
 	$(INSTALL_PROGRAM) "$(TESTS_DIR)/env_check.sh" "$(TESTS_INSTALL_DIR)/env_check.sh"

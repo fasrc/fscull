@@ -44,7 +44,8 @@ COLLISION_LOG = collision_cull.log
 SAFETY_LOG = safety_fail.log
 
 FSCULL_SOURCE = $(firstword $(wildcard ../src/fscull.c fscull.c))
-TEST_CPPFLAGS = -I. -I../vendor/.local/include -I../vendor/fsmr
+VENDOR_PREFIX ?= ../vendor/.local
+TEST_CPPFLAGS = -I. -I"$(VENDOR_PREFIX)/include" -I../vendor/fsmr
 TEST_WARN_CFLAGS = -Wall -Wextra -Wunused-value
 
 .PHONY: estale
