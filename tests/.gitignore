@@ -1,3 +1,5 @@
 test_data_root
 test_trash_root
 out.*
+test_estale
+estale-test-*

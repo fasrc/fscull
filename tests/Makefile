@@ -1,6 +1,8 @@
 #suggestion if making iterative changes within source tree:
 #    alias doit='cd ../src && make -f Makefile.non_autoconf && cd ../tests && make'
 
+.DEFAULT_GOAL := all
+
 
 #the directory to create and cull -- be careful, data here will be deleted!
 DATA_ROOT = test_data_root
@@ -41,6 +43,18 @@ SYMLINKROOTS_LOG = symlinkroots_cull.log
 COLLISION_LOG = collision_cull.log
 SAFETY_LOG = safety_fail.log
 
+FSCULL_SOURCE = $(firstword $(wildcard ../src/fscull.c fscull.c))
+TEST_CPPFLAGS = -I. -I../vendor/.local/include -I../vendor/fsmr
+TEST_WARN_CFLAGS = -Wall -Wextra -Wunused-value
+
+.PHONY: estale
+estale: test_estale
+	./test_estale
+
+test_estale: test_estale.c $(FSCULL_SOURCE)
+	$(CC) $(CPPFLAGS) $(TEST_CPPFLAGS) $(CFLAGS) $(TEST_WARN_CFLAGS) \
+		-DFSCULL_SOURCE='"$(FSCULL_SOURCE)"' $< -o $@ $(LDFLAGS)
+
 #expected results
 NUM_TOTAL = 22
 NUM_KEEPME = 13
@@ -60,6 +74,7 @@ NUM_DELETEME_UNCULLED_SAFETY = 2
 
 
 all:
+	$(MAKE) estale
 	@echo
 	@echo
 	@echo -------------------------------------------------------------------------------
@@ -370,6 +385,7 @@ clean:
 	rm -f $(SYMLINKROOTS_LOG)
 	rm -f $(COLLISION_LOG)
 	rm -f $(SAFETY_LOG)
+	rm -f test_estale
 
 clean_longpath:
 	./remove_testdata.sh $(LONGPATH_DATA_ROOT) $(LONGPATH_TRASH_ROOT)

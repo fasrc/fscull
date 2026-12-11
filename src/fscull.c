@@ -24,7 +24,6 @@ All rights reserved.
 #include <errno.h>
 
 #include <libdftw.h>
-#include <cmapreduce.h>
 #include <fsmr.h>
 
 
@@ -76,6 +75,12 @@ static int exempt_paths_l = 0;
 
 //--- helpers
 
+static void perror_preserve_errno(const char *path) {
+	int saved_errno = errno;
+	perror(path);
+	errno = saved_errno;
+}
+
 static char path_is_same_or_descendant(const char *path, const char *root) {
 	size_t root_len;
 
@@ -94,10 +99,13 @@ static char path_is_same_or_descendant(const char *path, const char *root) {
 
 static int check_directory_fd(int fd, const char *path) {
 	struct stat st;
+	int saved_errno;
 
 	if (fstat(fd, &st) != 0) {
+		saved_errno = errno;
 		perror(path);
 		close(fd);
+		errno = saved_errno;
 		return -1;
 	}
 
@@ -105,6 +113,7 @@ static int check_directory_fd(int fd, const char *path) {
 		errno = ENOTDIR;
 		perror(path);
 		close(fd);
+		errno = ENOTDIR;
 		return -1;
 	}
 
@@ -128,7 +137,7 @@ static int open_directory_at(int dirfd, const char *path) {
 
 	fd = openat(dirfd, path, O_RDONLY | O_NOFOLLOW);
 	if (fd < 0) {
-		perror(path);
+		perror_preserve_errno(path);
 		return -1;
 	}
 
@@ -194,10 +203,11 @@ static int open_dir_components(int root_fd, const char *relative_path, int creat
 	char *saveptr = NULL;
 	int current_fd = -1;
 	int next_fd = -1;
+	int saved_errno;
 
 	current_fd = dup(root_fd);
 	if (current_fd < 0) {
-		perror("dup");
+		perror_preserve_errno("dup");
 		return -1;
 	}
 
@@ -207,16 +217,15 @@ static int open_dir_components(int root_fd, const char *relative_path, int creat
 
 	path_copy = strdup(relative_path);
 	if (path_copy == NULL) {
-		perror("strdup");
-		close(current_fd);
-		return -1;
+		perror_preserve_errno("strdup");
+		goto cleanup;
 	}
 
 	component = strtok_r(path_copy, "/", &saveptr);
 	while (component != NULL) {
 		if (create) {
 			if (mkdirat(current_fd, component, mode) != 0 && errno != EEXIST) {
-				perror(component);
+				perror_preserve_errno(component);
 				goto cleanup;
 			}
 		}
@@ -236,6 +245,7 @@ static int open_dir_components(int root_fd, const char *relative_path, int creat
 	return current_fd;
 
 cleanup:
+	saved_errno = errno;
 	if (next_fd >= 0) {
 		close(next_fd);
 	}
@@ -243,6 +253,7 @@ cleanup:
 		close(current_fd);
 	}
 	free(path_copy);
+	errno = saved_errno;
 	return -1;
 }
 
@@ -308,7 +319,7 @@ static int cull(const char *fpath) {
 	 * do the actual culling
 	 * this assumes the file is cullable -- it does not double-check!
 	 *
-	 * return 0 for success, <0 for failure (and writes an error to stderr)
+	 * return 0 for success, <0 for failure (logs and preserves errno)
 	 *
 	 * assumes fpath is not NULL
 	 */
@@ -321,17 +332,18 @@ static int cull(const char *fpath) {
 	int src_parent_fd = -1;
 	int dst_parent_fd = -1;
 	int rc = -1;
+	int saved_errno;
 
 	//--- compute the destination path in trash (tpath) -- substitute leading data_path with trash_path
 
 	if (!path_is_same_or_descendant(fpath, data_root)) {
 		errno = EINVAL;
-		perror(fpath);
+		perror_preserve_errno(fpath);
 		return -1;
 	}
 	if (data_root_fd < 0 || trash_root_fd < 0) {
 		errno = EBADF;
-		perror("cull");
+		perror_preserve_errno("cull");
 		return -1;
 	}
 
@@ -341,7 +353,7 @@ static int cull(const char *fpath) {
 	}
 	if (*relative_path == '\0') {
 		errno = EINVAL;
-		perror(fpath);
+		perror_preserve_errno(fpath);
 		return -1;
 	}
 
@@ -350,7 +362,7 @@ static int cull(const char *fpath) {
 		leafname = relative_path;
 		parent_rel = strdup("");
 		if (parent_rel == NULL) {
-			perror("strdup");
+			perror_preserve_errno("strdup");
 			return -1;
 		}
 	} else {
@@ -358,7 +370,7 @@ static int cull(const char *fpath) {
 		parent_rel_l = (size_t)(last_sep - relative_path);
 		parent_rel = (char *)malloc(parent_rel_l + 1);
 		if (parent_rel == NULL) {
-			perror("malloc");
+			perror_preserve_errno("malloc");
 			return -1;
 		}
 		memcpy(parent_rel, relative_path, parent_rel_l);
@@ -389,7 +401,7 @@ static int cull(const char *fpath) {
 
 	if (!pretend) {
 		if (move_file_noreplace(src_parent_fd, leafname, dst_parent_fd) != 0) {
-			perror(fpath);
+			perror_preserve_errno(fpath);
 			goto cleanup;
 		}
 	} else {
@@ -401,6 +413,7 @@ static int cull(const char *fpath) {
 	rc = 0;
 
 cleanup:
+	saved_errno = errno;
 	if (src_parent_fd >= 0) {
 		close(src_parent_fd);
 	}
@@ -408,6 +421,7 @@ cleanup:
 		close(dst_parent_fd);
 	}
 	free(parent_rel);
+	errno = saved_errno;
 	return rc;
 }
 
@@ -437,7 +451,11 @@ static int map(const char *fpath, const struct stat *sb, int tflag, void *kv) {
 				rc = cullable(sb, fpath);
 				if (rc > 0) {
 					if (cull(fpath)) {
-						exit_status = EXIT_FAILURE;
+						if (errno == ESTALE) {
+							fprintf(stderr, "*** WARNING *** stale file handle while culling (nonfatal): %s\n", fpath);
+						} else {
+							exit_status = EXIT_FAILURE;
+						}
 					} else {
 						if (verbosity >= 1) {
 							fprintf(stdout, "culled file: %s\n", fpath);

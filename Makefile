@@ -31,6 +31,9 @@ install:
 	$(INSTALL_DATA) README.md "$(DOCDIR)/README.md"
 	$(INSTALL_DATA) COPYING "$(DOCDIR)/COPYING"
 	$(INSTALL_DATA) "$(TESTS_DIR)/Makefile" "$(TESTS_INSTALL_DIR)/Makefile"
+	$(INSTALL_DATA) "$(TESTS_DIR)/test_estale.c" "$(SRC_DIR)/fscull.c" \
+		"$(SRC_DIR)/../vendor/fsmr/fsmr.h" "$(SRC_DIR)/../vendor/.local/include/libdftw.h" \
+		"$(TESTS_INSTALL_DIR)/"
 	$(INSTALL_PROGRAM) "$(TESTS_DIR)/create_testdata.sh" "$(TESTS_INSTALL_DIR)/create_testdata.sh"
 	$(INSTALL_PROGRAM) "$(TESTS_DIR)/env_check.sh" "$(TESTS_INSTALL_DIR)/env_check.sh"
 	$(INSTALL_PROGRAM) "$(TESTS_DIR)/remove_testdata.sh" "$(TESTS_INSTALL_DIR)/remove_testdata.sh"

@@ -26,6 +26,16 @@ The data root and trash root are canonicalized at startup, so either argument ma
 If the trash root or an exempt path lives beneath the data root, that subtree is pruned from traversal automatically.
 Symlink path components beneath those roots are rejected while opening source and trash directories, so files are never moved through symlinked directory hops.
 
+.P
+Stale NFS file handle errors (ESTALE) while culling a file, including opening
+its source or trash directories, are reported to stderr but do not cause a
+nonzero exit status. Processing continues without retrying the affected
+operation, whose success is not confirmed.
+Other culling errors still cause a nonzero exit status; an ESTALE error does
+not clear an earlier failure.
+This exception does not apply to startup checks or change traversal-library
+error handling.
+
 
 .SH OPTIONS
 
